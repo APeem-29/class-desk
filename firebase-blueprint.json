@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and notification/language preferences.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "language": { "type": "string", "enum": ["en", "th"] },
+        "emailNotify": { "type": "boolean" },
+        "classId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "email", "language", "emailNotify", "classId", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Direct invite code lookup mapping code to classId.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["classId", "className", "createdBy"]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "Classroom workspace container.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "inviteCode", "createdBy", "createdAt"]
+    },
+    "ClassMember": {
+      "title": "ClassMember",
+      "description": "Membership record and role for a student or admin in a class.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "displayName", "joinedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Course subject tag and color in a class.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+      },
+      "required": ["name", "color"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Homework, exam, or project task with visibility and pinning.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["private", "class"] },
+        "pinned": { "type": "boolean" },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "type": { "type": "string", "enum": ["homework", "exam", "project"] },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["todo", "in-progress", "done"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "visibility", "pinned", "subjectId", "title", "type", "dueDate", "description", "status", "priority", "createdAt", "updatedAt"]
+    },
+    "TaskProgress": {
+      "title": "TaskProgress",
+      "description": "Per-student personal status for a public class task.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["todo", "in-progress", "done"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["status", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment under a task or shared work item.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "text", "createdAt"]
+    },
+    "ShareItem": {
+      "title": "ShareItem",
+      "description": "Shared Google Drive work link with class or selected friends audience.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "driveUrl": { "type": "string", "minLength": 8, "maxLength": 500, "pattern": "^https://.*$" },
+        "audience": { "type": "string", "enum": ["class", "selected"] },
+        "recipientIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "description", "driveUrl", "audience", "recipientIds", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Realtime class chat or DM message.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "text", "createdAt"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "1-to-1 direct message thread keyed by sorted uidA_uidB.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array" },
+        "lastMessage": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participants", "lastMessage", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification item for a user.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["task", "share", "comment", "dm", "announcement"] },
+        "refPath": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "refPath", "title", "actorName", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile, language, notification toggle, and active classId."
+    },
+    "/users/{uid}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications belonging to a user."
+    },
+    "/inviteCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Direct invite code to classId lookup (get only, no list)."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoom" },
+      "description": "Classroom root document."
+    },
+    "/classes/{classId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/ClassMember" },
+      "description": "Classroom membership and role."
+    },
+    "/classes/{classId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Classroom subjects and color badges."
+    },
+    "/classes/{classId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Classroom and private tasks."
+    },
+    "/classes/{classId}/tasks/{taskId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments under a task."
+    },
+    "/classes/{classId}/tasks/{taskId}/progress/{uid}": {
+      "schema": { "$ref": "#/entities/TaskProgress" },
+      "description": "Per-student personal status on a public class task."
+    },
+    "/classes/{classId}/shares/{shareId}": {
+      "schema": { "$ref": "#/entities/ShareItem" },
+      "description": "Shared Google Drive work items."
+    },
+    "/classes/{classId}/shares/{shareId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments under a shared work item."
+    },
+    "/classes/{classId}/chat/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Realtime class chat messages."
+    },
+    "/dmThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/DmThread" },
+      "description": "1-to-1 DM thread metadata."
+    },
+    "/dmThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "1-to-1 DM messages."
+    }
+  }
+}

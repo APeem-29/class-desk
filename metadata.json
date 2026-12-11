@@ -1,0 +1,6 @@
+{
+  "name": "ClassDesk",
+  "description": "Collaborative classroom task planner, exam countdown, shared study hub, and class chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

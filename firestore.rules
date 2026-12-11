@@ -1,0 +1,473 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'p.peem2911@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isMember(c) {
+      return isSignedIn() && exists(/databases/$(database)/documents/classes/$(c)/members/$(request.auth.uid));
+    }
+
+    function isAdmin(c) {
+      return isMember(c) && get(/databases/$(database)/documents/classes/$(c)/members/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['displayName', 'email', 'language', 'emailNotify', 'classId', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'email', 'photoURL', 'language', 'emailNotify', 'classId', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.language in ['en', 'th']
+        && data.emailNotify is bool
+        && data.classId is string && data.classId.size() <= 128 && data.classId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteCode(data) {
+      return data.keys().hasAll(['classId', 'className', 'createdBy'])
+        && data.keys().hasOnly(['classId', 'className', 'createdBy'])
+        && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 80
+        && data.createdBy is string && data.createdBy == request.auth.uid;
+    }
+
+    function isValidClass(data) {
+      return data.keys().hasAll(['name', 'inviteCode', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['name', 'inviteCode', 'createdBy', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[A-Z0-9\\-]+$')
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['role', 'displayName', 'joinedAt'])
+        && data.keys().hasOnly(['role', 'displayName', 'photoURL', 'joinedAt'])
+        && data.role in ['student', 'admin']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['name', 'color'])
+        && data.keys().hasOnly(['name', 'color'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['ownerId', 'visibility', 'pinned', 'subjectId', 'title', 'type', 'dueDate', 'description', 'status', 'priority', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'visibility', 'pinned', 'subjectId', 'title', 'type', 'dueDate', 'description', 'status', 'priority', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.visibility in ['private', 'class']
+        && data.pinned is bool
+        && isValidId(data.subjectId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.type in ['homework', 'exam', 'project']
+        && data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 40
+        && data.description is string && data.description.size() <= 2000
+        && data.status in ['todo', 'in-progress', 'done']
+        && data.priority in ['low', 'medium', 'high']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskProgress(data) {
+      return data.keys().hasAll(['status', 'updatedAt'])
+        && data.keys().hasOnly(['status', 'updatedAt'])
+        && data.status in ['todo', 'in-progress', 'done']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShare(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'title', 'description', 'driveUrl', 'audience', 'recipientIds', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'taskId', 'title', 'description', 'driveUrl', 'audience', 'recipientIds', 'createdAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('taskId' in data) || (data.taskId is string && data.taskId.size() <= 128 && data.taskId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 2000
+        && data.driveUrl is string && data.driveUrl.size() >= 8 && data.driveUrl.size() <= 500 && data.driveUrl.matches('^https://.*$')
+        && data.audience in ['class', 'selected']
+        && data.recipientIds is list && data.recipientIds.size() <= 50
+        && (data.recipientIds.size() == 0 || data.recipientIds[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['authorId', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'])
+        && isValidId(data.authorId)
+        && (!('authorName' in data) || (data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80))
+        && (!('authorPhoto' in data) || (data.authorPhoto is string && data.authorPhoto.size() <= 500))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDmThread(data) {
+      return data.keys().hasAll(['participants', 'lastMessage', 'updatedAt'])
+        && data.keys().hasOnly(['participants', 'lastMessage', 'updatedAt'])
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && data.participants[1] is string
+        && data.participants[0] < data.participants[1]
+        && data.lastMessage is string && data.lastMessage.size() <= 300
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'refPath', 'title', 'actorName', 'read', 'createdAt'])
+        && data.keys().hasOnly(['type', 'refPath', 'title', 'actorName', 'read', 'createdAt'])
+        && data.type in ['task', 'share', 'comment', 'dm', 'announcement']
+        && data.refPath is string && data.refPath.size() >= 1 && data.refPath.size() <= 200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Health Check Doc
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // -------------------------------------------------------------------------
+    // Users & Notifications (PII Isolated to Owner)
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isVerified() && isValidId(uid) && isOwner(uid)
+        && isValidUser(incoming())
+        && incoming().email == request.auth.token.email
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(uid) && isOwner(uid)
+        && isValidUser(incoming())
+        && incoming().email == existing().email
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'language', 'emailNotify', 'classId', 'updatedAt']);
+      allow delete: if false;
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(uid) && isValidId(notificationId) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isVerified() && isValidId(uid) && isValidId(notificationId)
+          && isValidNotification(incoming())
+          && incoming().read == false
+          && incoming().createdAt == request.time
+          && (
+            isOwner(uid) ||
+            (
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.classId != '' &&
+              exists(/databases/$(database)/documents/classes/$(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.classId)/members/$(uid))
+            )
+          );
+        allow update: if isVerified() && isValidId(uid) && isValidId(notificationId) && isOwner(uid)
+          && isValidNotification(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isVerified() && isValidId(uid) && isValidId(notificationId) && isOwner(uid);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Invite Code Lookup (Exact Get Only — No Enumeration)
+    // -------------------------------------------------------------------------
+    match /inviteCodes/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(inviteCode)
+        && isValidInviteCode(incoming())
+        && inviteCode == getAfter(/databases/$(database)/documents/classes/$(incoming().classId)).data.inviteCode;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(inviteCode) && isAdmin(existing().classId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Classes & Subcollections
+    // -------------------------------------------------------------------------
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && (isMember(classId) || (isSignedIn() && resource.data.createdBy == request.auth.uid));
+      allow list: if isSignedIn() && resource.data.createdBy == request.auth.uid;
+      allow create: if isVerified() && isValidId(classId)
+        && isValidClass(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(classId) && isAdmin(classId)
+        && isValidClass(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'inviteCode']);
+      allow delete: if false;
+
+      // Members
+      match /members/{uid} {
+        allow get: if isValidId(classId) && isValidId(uid) && isMember(classId);
+        allow list: if isValidId(classId) && isMember(classId);
+        allow create: if isVerified() && isValidId(classId) && isValidId(uid) && isOwner(uid)
+          && isValidMember(incoming())
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'student' && exists(/databases/$(database)/documents/classes/$(classId))) ||
+            (incoming().role == 'admin' && getAfter(/databases/$(database)/documents/classes/$(classId)).data.createdBy == request.auth.uid)
+          );
+        allow update: if isVerified() && isValidId(classId) && isValidId(uid)
+          && isValidMember(incoming())
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            (isAdmin(classId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'photoURL'])) ||
+            (isOwner(uid) && isMember(classId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']))
+          );
+        allow delete: if isVerified() && isValidId(classId) && isValidId(uid)
+          && (isAdmin(classId) || isOwner(uid));
+      }
+
+      // Subjects
+      match /subjects/{subjectId} {
+        allow get: if isValidId(classId) && isValidId(subjectId) && isMember(classId);
+        allow list: if isValidId(classId) && isMember(classId);
+        allow create: if isVerified() && isValidId(classId) && isValidId(subjectId)
+          && isValidSubject(incoming())
+          && (
+            isAdmin(classId) ||
+            getAfter(/databases/$(database)/documents/classes/$(classId)).data.createdBy == request.auth.uid
+          );
+        allow update: if isVerified() && isValidId(classId) && isValidId(subjectId)
+          && isAdmin(classId) && isValidSubject(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color']);
+        allow delete: if isVerified() && isValidId(classId) && isValidId(subjectId) && isAdmin(classId);
+      }
+
+      // Tasks
+      match /tasks/{taskId} {
+        allow get: if isValidId(classId) && isValidId(taskId)
+          && isMember(classId)
+          && (resource.data.visibility == 'class' || resource.data.ownerId == request.auth.uid);
+        allow list: if isValidId(classId)
+          && isMember(classId)
+          && (resource.data.visibility == 'class' || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerified() && isValidId(classId) && isValidId(taskId)
+          && isMember(classId)
+          && isValidTask(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().pinned == false || isAdmin(classId));
+        allow update: if isVerified() && isValidId(classId) && isValidId(taskId)
+          && isMember(classId)
+          && isValidTask(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin(classId) && existing().visibility == 'class' && incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'subjectId', 'title', 'type', 'dueDate', 'description', 'status', 'priority', 'visibility', 'updatedAt'])) ||
+            (existing().ownerId == request.auth.uid && incoming().pinned == existing().pinned && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'title', 'type', 'dueDate', 'description', 'status', 'priority', 'visibility', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(classId) && isValidId(taskId)
+          && isMember(classId)
+          && (existing().ownerId == request.auth.uid || (existing().visibility == 'class' && isAdmin(classId)));
+
+        // Task Comments
+        match /comments/{commentId} {
+          allow get: if isValidId(classId) && isValidId(taskId) && isValidId(commentId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.visibility == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.ownerId == request.auth.uid
+            );
+          allow list: if isValidId(classId) && isValidId(taskId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.visibility == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.ownerId == request.auth.uid
+            );
+          allow create: if isVerified() && isValidId(classId) && isValidId(taskId) && isValidId(commentId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.visibility == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.ownerId == request.auth.uid
+            )
+            && isValidComment(incoming())
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if isVerified() && isValidId(classId) && isValidId(taskId) && isValidId(commentId)
+            && isMember(classId)
+            && (existing().authorId == request.auth.uid || isAdmin(classId));
+        }
+
+        // Per-Student Progress on Public Class Tasks
+        match /progress/{uid} {
+          allow get: if isValidId(classId) && isValidId(taskId) && isValidId(uid)
+            && isMember(classId) && (isOwner(uid) || isAdmin(classId));
+          allow list: if isValidId(classId) && isValidId(taskId)
+            && isMember(classId) && isAdmin(classId);
+          allow create, update: if isVerified() && isValidId(classId) && isValidId(taskId) && isValidId(uid)
+            && isMember(classId) && isOwner(uid)
+            && get(/databases/$(database)/documents/classes/$(classId)/tasks/$(taskId)).data.visibility == 'class'
+            && isValidTaskProgress(incoming())
+            && incoming().updatedAt == request.time;
+          allow delete: if isVerified() && isValidId(classId) && isValidId(taskId) && isValidId(uid)
+            && isMember(classId) && (isOwner(uid) || isAdmin(classId));
+        }
+      }
+
+      // Shared Hub
+      match /shares/{shareId} {
+        allow get: if isValidId(classId) && isValidId(shareId)
+          && isMember(classId)
+          && (resource.data.audience == 'class' || resource.data.authorId == request.auth.uid || request.auth.uid in resource.data.recipientIds || isAdmin(classId));
+        allow list: if isValidId(classId)
+          && isMember(classId)
+          && (resource.data.audience == 'class' || resource.data.authorId == request.auth.uid || request.auth.uid in resource.data.recipientIds || isAdmin(classId));
+        allow create: if isVerified() && isValidId(classId) && isValidId(shareId)
+          && isMember(classId)
+          && isValidShare(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(classId) && isValidId(shareId)
+          && isMember(classId)
+          && isValidShare(incoming())
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && (existing().authorId == request.auth.uid || isAdmin(classId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'driveUrl', 'audience', 'recipientIds', 'taskId']);
+        allow delete: if isVerified() && isValidId(classId) && isValidId(shareId)
+          && isMember(classId)
+          && (existing().authorId == request.auth.uid || isAdmin(classId));
+
+        match /comments/{commentId} {
+          allow get: if isValidId(classId) && isValidId(shareId) && isValidId(commentId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.audience == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.authorId == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.recipientIds ||
+              isAdmin(classId)
+            );
+          allow list: if isValidId(classId) && isValidId(shareId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.audience == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.authorId == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.recipientIds ||
+              isAdmin(classId)
+            );
+          allow create: if isVerified() && isValidId(classId) && isValidId(shareId) && isValidId(commentId)
+            && isMember(classId)
+            && (
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.audience == 'class' ||
+              get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.authorId == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/classes/$(classId)/shares/$(shareId)).data.recipientIds ||
+              isAdmin(classId)
+            )
+            && isValidComment(incoming())
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update: if false;
+          allow delete: if isVerified() && isValidId(classId) && isValidId(shareId) && isValidId(commentId)
+            && isMember(classId)
+            && (existing().authorId == request.auth.uid || isAdmin(classId));
+        }
+      }
+
+      // Class Chat Room
+      match /chat/{messageId} {
+        allow get: if isValidId(classId) && isValidId(messageId) && isMember(classId);
+        allow list: if isValidId(classId) && isMember(classId);
+        allow create: if isVerified() && isValidId(classId) && isValidId(messageId)
+          && isMember(classId)
+          && isValidChatMessage(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(classId) && isValidId(messageId)
+          && isMember(classId)
+          && (existing().authorId == request.auth.uid || isAdmin(classId));
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 1-to-1 DM Threads (Keyed by sorted uidA_uidB)
+    // -------------------------------------------------------------------------
+    match /dmThreads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() && request.auth.uid in resource.data.participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow create: if isVerified() && isValidId(threadId)
+        && isValidDmThread(incoming())
+        && request.auth.uid in incoming().participants
+        && threadId == (incoming().participants[0] + '_' + incoming().participants[1])
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(threadId)
+        && isValidDmThread(incoming())
+        && request.auth.uid in existing().participants
+        && incoming().participants == existing().participants
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participants;
+        allow list: if isValidId(threadId) && isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/dmThreads/$(threadId)).data.participants;
+        allow create: if isVerified() && isValidId(threadId) && isValidId(messageId)
+          && request.auth.uid in getAfter(/databases/$(database)/documents/dmThreads/$(threadId)).data.participants
+          && isValidChatMessage(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(threadId) && isValidId(messageId)
+          && existing().authorId == request.auth.uid;
+      }
+    }
+  }
+}
